@@ -1,7 +1,15 @@
-// Procedural Web Audio API sound effects + Web Speech API voice for Rohan
+// Procedural Web Audio API sound effects + consistent male Rohan voice across all devices
+
+const ROHAN_INTRO_AUDIO_URL = "/audio/rohan-intro.wav";
+const ROHAN_INTRO_TEXT =
+  "Haha! Hi, I'm Rohan, creator of The QuantumUniverse. Welcome to my interactive 3D quantum computing lab!";
 
 let audioCtx = null;
 let soundEnabled = true;
+let rohanAudioElement = null;
+let rohanBuffer = null;
+let rohanBufferPromise = null;
+let activeBufferSource = null;
 
 function getContext() {
   if (typeof window === "undefined") return null;
@@ -15,6 +23,26 @@ function getContext() {
   return audioCtx;
 }
 
+function preloadRohanAudio() {
+  if (typeof window === "undefined") return;
+  if (!rohanAudioElement) {
+    const audio = new Audio(ROHAN_INTRO_AUDIO_URL);
+    audio.preload = "auto";
+    rohanAudioElement = audio;
+  }
+  const ctx = getContext();
+  if (ctx && !rohanBuffer && !rohanBufferPromise) {
+    rohanBufferPromise = fetch(ROHAN_INTRO_AUDIO_URL)
+      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error("Audio fetch failed"))))
+      .then((arr) => ctx.decodeAudioData(arr))
+      .then((decoded) => {
+        rohanBuffer = decoded;
+        return decoded;
+      })
+      .catch(() => null);
+  }
+}
+
 export function isSoundEnabled() {
   return soundEnabled;
 }
@@ -25,15 +53,29 @@ export function setSoundEnabled(enabled) {
     stopSpeech();
   } else {
     getContext();
+    preloadRohanAudio();
   }
 }
 
 export function unlockAudio() {
   if (!soundEnabled) return null;
+  preloadRohanAudio();
   return getContext();
 }
 
 export function stopSpeech() {
+  if (activeBufferSource) {
+    try {
+      activeBufferSource.stop();
+    } catch {}
+    activeBufferSource = null;
+  }
+  if (rohanAudioElement) {
+    try {
+      rohanAudioElement.pause();
+      rohanAudioElement.currentTime = 0;
+    } catch {}
+  }
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
@@ -68,11 +110,11 @@ function scheduleFootstepAt(ctx, when, stepIndex = 0) {
 // Schedule cheerful multi-syllable laugh ("ha-ha-ha-ha!") at exact timestamp
 function scheduleLaughAt(ctx, startWhen) {
   const syllables = [
-    { offset: 0.0, pitch: 310, dur: 0.13 },
-    { offset: 0.16, pitch: 285, dur: 0.13 },
-    { offset: 0.32, pitch: 265, dur: 0.13 },
-    { offset: 0.48, pitch: 245, dur: 0.15 },
-    { offset: 0.66, pitch: 225, dur: 0.18 },
+    { offset: 0.0, pitch: 230, dur: 0.13 },
+    { offset: 0.16, pitch: 215, dur: 0.13 },
+    { offset: 0.32, pitch: 200, dur: 0.13 },
+    { offset: 0.48, pitch: 185, dur: 0.15 },
+    { offset: 0.66, pitch: 170, dur: 0.18 },
   ];
 
   syllables.forEach(({ offset, pitch, dur }) => {
@@ -90,11 +132,11 @@ function scheduleLaughAt(ctx, startWhen) {
     osc2.frequency.setValueAtTime(pitch * 2, start);
 
     formant.type = "bandpass";
-    formant.frequency.setValueAtTime(820, start);
+    formant.frequency.setValueAtTime(760, start);
     formant.Q.setValueAtTime(1.6, start);
 
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(0.26, start + 0.025);
+    gain.gain.linearRampToValueAtTime(0.24, start + 0.025);
     gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
 
     osc.connect(formant);
@@ -126,16 +168,15 @@ export function playLaughSound() {
 // Call synchronously inside user click handler so browser permits all audio + speech!
 export function playRohanSequenceAudio() {
   if (!soundEnabled) return;
+  preloadRohanAudio();
   const ctx = getContext();
   if (ctx) {
     const startAction = () => {
       const base = ctx.currentTime + 0.04;
-      // 4 crisp footsteps during 1.6s walk-in
       scheduleFootstepAt(ctx, base + 0.05, 0);
       scheduleFootstepAt(ctx, base + 0.42, 1);
       scheduleFootstepAt(ctx, base + 0.78, 2);
       scheduleFootstepAt(ctx, base + 1.15, 3);
-      // Laugh sound right as Rohan arrives & starts laughing
       scheduleLaughAt(ctx, base + 1.45);
     };
 
@@ -182,37 +223,77 @@ export function playQuantumChime(freq = 528) {
   }
 }
 
-// Spoken voice introduction for Rohan using browser SpeechSynthesis
-// Must be invoked synchronously inside user click handler for Edge/Chrome autoplay support
-export function speakRohanIntro() {
+function selectMaleEnglishVoice(voices) {
+  const enVoices = voices.filter((v) => /^en\b/i.test(v.lang));
+  const femalePattern =
+    /\b(zira|aria|jenny|samantha|victoria|karen|moira|tessa|fiona|susan|hazel|libby|sonia|natasha|neerja|clara|heera|kalpana|veena|lekha|female|woman|girl|sara|emma|olivia|amy|joanna|kendra|kimberly|salli|ivy)\b/i;
+  const malePattern =
+    /\b(david|mark|guy|ryan|daniel|alex|aaron|arthur|ravi|prabhat|george|oliver|james|thomas|richard|christopher|andrew|brian|eric|steffan|male)\b|google uk english male/i;
+
+  const explicitMale = enVoices.find((v) => malePattern.test(v.name) && !femalePattern.test(v.name));
+  if (explicitMale) return { voice: explicitMale, isConfirmedMale: true };
+
+  const nonFemale = enVoices.find((v) => !femalePattern.test(v.name));
+  if (nonFemale) return { voice: nonFemale, isConfirmedMale: false };
+
+  return { voice: enVoices[0] || voices[0] || null, isConfirmedMale: false };
+}
+
+function speakWithMaleSynthesisFallback() {
   if (!soundEnabled) return;
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
 
   const synth = window.speechSynthesis;
-
   const doSpeak = () => {
-    const utterance = new SpeechSynthesisUtterance(
-      "Haha! Hi, I'm Rohan, creator of The QuantumUniverse. Welcome to my interactive 3D quantum computing lab!"
-    );
-    utterance.rate = 1.02;
-    utterance.pitch = 1.06;
+    const utterance = new SpeechSynthesisUtterance(ROHAN_INTRO_TEXT);
+    const { voice, isConfirmedMale } = selectMaleEnglishVoice(synth.getVoices());
+    if (voice) utterance.voice = voice;
+    utterance.rate = 1.0;
+    utterance.pitch = isConfirmedMale ? 1.0 : 0.85;
     utterance.volume = 1.0;
-
-    const voices = synth.getVoices();
-    const preferred =
-      voices.find((v) => /en/i.test(v.lang) && /natural|david|mark|ravi|guy|daniel/i.test(v.name)) ||
-      voices.find((v) => /en/i.test(v.lang));
-    if (preferred) utterance.voice = preferred;
 
     synth.resume();
     synth.speak(utterance);
   };
 
-  // Avoid Chromium bug where cancel() + speak() in same tick drops the utterance
   if (synth.speaking || synth.pending) {
     synth.cancel();
     setTimeout(doSpeak, 60);
   } else {
     doSpeak();
   }
+}
+
+// Plays the exact recorded Microsoft David male voice across all devices (desktop + mobile),
+// falling back to male-filtered SpeechSynthesis only if audio asset playback fails.
+export function speakRohanIntro() {
+  if (!soundEnabled || typeof window === "undefined") return;
+  stopSpeech();
+
+  const ctx = getContext();
+  if (ctx && rohanBuffer) {
+    const src = ctx.createBufferSource();
+    src.buffer = rohanBuffer;
+    src.connect(ctx.destination);
+    src.onended = () => {
+      if (activeBufferSource === src) activeBufferSource = null;
+    };
+    activeBufferSource = src;
+    src.start(ctx.currentTime + 0.02);
+    return;
+  }
+
+  preloadRohanAudio();
+  if (rohanAudioElement) {
+    rohanAudioElement.currentTime = 0;
+    const playPromise = rohanAudioElement.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        speakWithMaleSynthesisFallback();
+      });
+    }
+    return;
+  }
+
+  speakWithMaleSynthesisFallback();
 }
