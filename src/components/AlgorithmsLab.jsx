@@ -17,18 +17,22 @@ import {
   buildDeutschJozsaSimulation,
   buildGroverSimulation,
   buildQftSimulation,
+  buildShorSimulation,
   buildTeleportationSimulation,
   formatAmplitudeCompact,
+  groverOptimalIterations,
   sampleStateMeasurements,
+  SHOR_CASES,
 } from "../quantum/algorithmsMath";
 import { blochToThree } from "../quantum/quantumMath";
 import { playQuantumChime, unlockAudio } from "../audio/rohanAudio";
 
 const ALGORITHM_TABS = [
-  { id: "grover", label: "01 · Grover's Search", tag: "O(√N)" },
-  { id: "teleportation", label: "02 · Teleportation", tag: "Bell + Classical" },
-  { id: "deutsch-jozsa", label: "03 · Deutsch–Jozsa", tag: "1-Query Oracle" },
-  { id: "qft", label: "04 · Quantum Fourier (QFT)", tag: "Phase Spiral" },
+  { id: "grover", label: "01 · Grover's Search (1–8q)", tag: "O(√N)" },
+  { id: "shor", label: "02 · Shor's Algorithm", tag: "Factoring + QFT" },
+  { id: "teleportation", label: "03 · Teleportation", tag: "Bell + Classical" },
+  { id: "deutsch-jozsa", label: "04 · Deutsch–Jozsa", tag: "1-Query Oracle" },
+  { id: "qft", label: "05 · Quantum Fourier (QFT)", tag: "Phase Spiral" },
 ];
 
 const TELEPORT_PRESETS = [
@@ -40,11 +44,11 @@ const TELEPORT_PRESETS = [
 ];
 
 const DEUTSCH_ORACLES = [
-  { id: "const-0", label: "f(x) = 0", kind: "Constant" },
-  { id: "const-1", label: "f(x) = 1", kind: "Constant" },
-  { id: "balanced-q0", label: "f(x) = x₀", kind: "Balanced" },
-  { id: "balanced-xor01", label: "f(x) = x₀ ⊕ x₁", kind: "Balanced" },
-  { id: "balanced-parity", label: "Parity ⊕ xᵢ", kind: "Balanced" },
+  { id: "const-0", label: "f(x) = 0" },
+  { id: "const-1", label: "f(x) = 1" },
+  { id: "balanced-q0", label: "f(x) = x₀" },
+  { id: "balanced-xor01", label: "f(x) = x₀ ⊕ x₁" },
+  { id: "balanced-parity", label: "Parity ⊕ xᵢ" },
 ];
 
 function phaseColor(re, im, highlighted) {
@@ -59,53 +63,133 @@ function phaseColor(re, im, highlighted) {
   return "#34d399";
 }
 
-function AmplitudeConstellation({ algorithm, state, probabilities, qubits, markedIndex = 0 }) {
-  const N = state.length;
-  const radius = N <= 4 ? 1.8 : N <= 8 ? 2.35 : 2.85;
+function GroverPlane3D({ planeTrajectory, activeStepId, groverAngleRad }) {
+  const active = planeTrajectory.find((p) => p.stepId === activeStepId) ?? planeTrajectory[0];
+  const targetX = active ? active.perpAmplitude * 1.42 : 1.42;
+  const targetY = active ? active.markedAmplitude * 1.42 : 0;
+
+  const animVec = useRef(new THREE.Vector3(targetX, targetY, 0));
+  const shaftRef = useRef();
+  const tipRef = useRef();
+  const up = useMemo(() => new THREE.Vector3(0, 1, 0), []);
+
+  useFrame((_, delta) => {
+    const t = 1 - Math.exp(-10 * Math.min(delta, 0.05));
+    animVec.current.lerp(new THREE.Vector3(targetX, targetY, 0), t);
+    const len = Math.max(0.05, animVec.current.length());
+    const dir = animVec.current.clone().normalize();
+    if (shaftRef.current) {
+      shaftRef.current.position.copy(dir.clone().multiplyScalar(len * 0.5));
+      shaftRef.current.quaternion.setFromUnitVectors(up, dir);
+      shaftRef.current.scale.set(1, len, 1);
+    }
+    if (tipRef.current) tipRef.current.position.copy(animVec.current);
+  });
+
+  const circlePts = useMemo(
+    () => Array.from({ length: 97 }, (_, i) => [Math.cos((i / 96) * Math.PI * 2) * 1.42, Math.sin((i / 96) * Math.PI * 2) * 1.42, 0]),
+    []
+  );
+  const sRay = [[0, 0, 0], [Math.cos(groverAngleRad) * 1.42, Math.sin(groverAngleRad) * 1.42, 0]];
+  const vecColor = (active?.markedAmplitude ?? 0) < -1e-6 ? "#f472b6" : "#38bdf8";
+
+  return (
+    <group position={[-1.45, 0.05, 0]}>
+      <Line points={circlePts} color="#64748b" transparent opacity={0.45} lineWidth={1.3} />
+      <Line points={[[-1.6, 0, 0], [1.6, 0, 0]]} color="#94a3b8" transparent opacity={0.45} lineWidth={1} />
+      <Line points={[[0, -1.6, 0], [0, 1.6, 0]]} color="#38bdf8" transparent opacity={0.45} lineWidth={1} />
+      <Line points={sRay} color="#a855f7" transparent opacity={0.8} dashed dashSize={0.09} gapSize={0.06} lineWidth={1.5} />
+
+      <mesh ref={shaftRef}>
+        <cylinderGeometry args={[0.024, 0.024, 1, 14]} />
+        <meshBasicMaterial color={vecColor} />
+      </mesh>
+      <mesh ref={tipRef}>
+        <sphereGeometry args={[0.075, 18, 18]} />
+        <meshBasicMaterial color={vecColor} />
+      </mesh>
+
+      {planeTrajectory.map((pt) => (
+        <mesh key={pt.stepId} position={[pt.perpAmplitude * 1.42, pt.markedAmplitude * 1.42, 0.02]}>
+          <sphereGeometry args={[pt.stepId === active?.stepId ? 0.055 : 0.032, 12, 12]} />
+          <meshBasicMaterial color={pt.markedAmplitude < -1e-6 ? "#f472b6" : "#a855f7"} />
+        </mesh>
+      ))}
+
+      <Html position={[1.68, 0.14, 0]} center><span className="ket-label">|s⊥⟩</span></Html>
+      <Html position={[0.16, 1.68, 0]} center><span className="ket-label ket-y">|m⟩</span></Html>
+      <Html position={[sRay[1][0] + 0.18, sRay[1][1] + 0.12, 0]} center><span className="ket-label">|s⟩</span></Html>
+      <Html position={[0, -1.86, 0]} center>
+        <div className="bloch-title-pill">2D Plane · θ = {(active?.angleDeg ?? 0).toFixed(1)}°</div>
+      </Html>
+    </group>
+  );
+}
+
+function AmplitudeConstellation({ algorithm, state, probabilities, qubits, markedIndex = 0, shorInfo, offsetX = 0 }) {
+  const displayIndices = useMemo(() => {
+    const N = state.length;
+    if (N <= 16) return Array.from({ length: N }, (_, i) => i);
+    if (algorithm === "shor") {
+      const ranked = Array.from({ length: N }, (_, i) => ({ i, p: probabilities[i] ?? 0 }))
+        .sort((a, b) => b.p - a.p)
+        .slice(0, 15)
+        .map((x) => x.i);
+      const set = new Set(ranked);
+      if (shorInfo) set.add(shorInfo.sampledM);
+      return Array.from(set).sort((a, b) => a - b);
+    }
+    const step = Math.max(1, Math.floor(N / 12));
+    const set = new Set([markedIndex]);
+    for (let i = 0; i < N && set.size < 12; i += step) set.add(i);
+    return Array.from(set).sort((a, b) => a - b);
+  }, [state.length, algorithm, probabilities, markedIndex, shorInfo]);
+
+  const count = displayIndices.length;
+  const radius = count <= 4 ? 1.55 : count <= 8 ? 2.05 : 2.3;
   const groupRef = useRef();
 
   useFrame(({ clock }) => {
-    if (groupRef.current) {
-      groupRef.current.rotation.y = Math.sin(clock.elapsedTime * 0.25) * 0.05;
-    }
+    if (groupRef.current) groupRef.current.rotation.y = Math.sin(clock.elapsedTime * 0.25) * 0.05;
   });
 
-  const ringPoints = useMemo(() => {
-    return Array.from({ length: 97 }, (_, i) => {
-      const a = (i / 96) * Math.PI * 2;
-      return [Math.cos(a) * radius, 0, Math.sin(a) * radius];
-    });
-  }, [radius]);
+  const ringPoints = useMemo(
+    () => Array.from({ length: 97 }, (_, i) => [Math.cos((i / 96) * Math.PI * 2) * radius, 0, Math.sin((i / 96) * Math.PI * 2) * radius]),
+    [radius]
+  );
 
   return (
-    <group ref={groupRef} position={[0, -0.5, 0]}>
+    <group ref={groupRef} position={[offsetX, -0.5, 0]}>
       <Line points={ringPoints} color="#38bdf8" transparent opacity={0.32} lineWidth={1.3} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]}>
         <ringGeometry args={[radius - 0.14, radius + 0.14, 64]} />
         <meshBasicMaterial color="#4f46e5" transparent opacity={0.14} side={THREE.DoubleSide} />
       </mesh>
 
-      {state.map((amp, idx) => {
-        const angle = (idx / N) * Math.PI * 2 - Math.PI / 2;
+      {displayIndices.map((idx, slot) => {
+        const amp = state[idx];
+        const angle = (slot / count) * Math.PI * 2 - Math.PI / 2;
         const x = Math.cos(angle) * radius;
         const z = Math.sin(angle) * radius;
         const prob = probabilities[idx] ?? 0;
         const mag = Math.hypot(amp.re, amp.im);
         const phase = mag > 1e-8 ? Math.atan2(amp.im, amp.re) : 0;
 
-        const isMarked = algorithm === "grover" && idx === markedIndex;
+        const isMarked =
+          (algorithm === "grover" && idx === markedIndex) ||
+          (algorithm === "shor" && shorInfo?.sampledM === idx);
         const isDjZero = algorithm === "deutsch-jozsa" && idx <= 1;
         const isNegFlip = algorithm === "grover" && amp.re < -1e-6;
 
-        const rawHeight = Math.max(0.08, prob * 2.45);
+        const rawHeight = Math.max(0.08, Math.min(2.5, prob * (algorithm === "shor" ? 4.2 : 2.45)));
         const yPos = isNegFlip ? -rawHeight / 2 : rawHeight / 2;
         const color = phaseColor(amp.re, amp.im, isMarked || isDjZero);
-        const label = idx.toString(2).padStart(qubits, "0");
+        const label = algorithm === "shor" ? `m=${idx}` : `|${idx.toString(2).padStart(qubits, "0")}⟩`;
 
         return (
           <group key={idx} position={[x, 0, z]}>
             <mesh position={[0, yPos, 0]}>
-              <cylinderGeometry args={[N > 8 ? 0.11 : 0.16, N > 8 ? 0.13 : 0.18, rawHeight, 20]} />
+              <cylinderGeometry args={[count > 8 ? 0.11 : 0.16, count > 8 ? 0.13 : 0.18, rawHeight, 20]} />
               <meshStandardMaterial
                 color={color}
                 emissive={color}
@@ -126,17 +210,17 @@ function AmplitudeConstellation({ algorithm, state, probabilities, qubits, marke
 
             {mag > 1e-4 && (
               <group position={[0, isNegFlip ? -rawHeight - 0.15 : rawHeight + 0.15, 0]} rotation={[0, -phase, 0]}>
-                <Line points={[[0, 0, 0], [0.24, 0, 0]]} color="#ffffff" lineWidth={1.6} transparent opacity={0.85} />
-                <mesh position={[0.24, 0, 0]}>
-                  <sphereGeometry args={[0.036, 12, 12]} />
+                <Line points={[[0, 0, 0], [0.22, 0, 0]]} color="#ffffff" lineWidth={1.6} transparent opacity={0.85} />
+                <mesh position={[0.22, 0, 0]}>
+                  <sphereGeometry args={[0.034, 12, 12]} />
                   <meshBasicMaterial color={color} />
                 </mesh>
               </group>
             )}
 
-            {(N <= 8 || idx % 2 === 0 || isMarked || prob > 0.05) && (
+            {(count <= 10 || slot % 2 === 0 || isMarked || prob > 0.06) && (
               <Html position={[0, -0.34, 0]} center>
-                <span className={`ket-label ${isMarked ? "ket-y" : ""}`}>|{label}⟩</span>
+                <span className={`ket-label ${isMarked ? "ket-y" : ""}`}>{label}</span>
               </Html>
             )}
           </group>
@@ -188,12 +272,8 @@ function TeleportOrb({ position, title, subtitle, color, bloch }) {
         )}
       </Float>
 
-      <Html position={[0, -0.98, 0]} center>
-        <div className="bloch-title-pill">{title}</div>
-      </Html>
-      <Html position={[0, -1.32, 0]} center>
-        <span className="ket-label">{subtitle}</span>
-      </Html>
+      <Html position={[0, -0.98, 0]} center><div className="bloch-title-pill">{title}</div></Html>
+      <Html position={[0, -1.32, 0]} center><span className="ket-label">{subtitle}</span></Html>
     </group>
   );
 }
@@ -215,34 +295,9 @@ function TeleportationStage({ inputBloch, bobReduced, stepId }) {
         bloch={bobReduced}
       />
 
-      {bellFormed && (
-        <Line
-          points={[[0.68, 0.08, 0], [1.08, 0.28, 0.14], [1.47, 0.08, 0]]}
-          color="#a855f7"
-          lineWidth={2.2}
-          transparent
-          opacity={classicalSent ? 0.25 : 0.85}
-        />
-      )}
-      {aliceCoupled && (
-        <Line
-          points={[[-1.47, 0.08, 0], [-1.08, 0.26, -0.14], [-0.68, 0.08, 0]]}
-          color="#38bdf8"
-          lineWidth={2.2}
-          transparent
-          opacity={0.8}
-        />
-      )}
-      {classicalSent && (
-        <Line
-          points={[[-1.05, 0.92, 0], [0.55, 1.15, 0], [2.15, 0.78, 0]]}
-          color="#34d399"
-          lineWidth={1.8}
-          dashed
-          dashSize={0.12}
-          gapSize={0.08}
-        />
-      )}
+      {bellFormed && <Line points={[[0.68, 0.08, 0], [1.08, 0.28, 0.14], [1.47, 0.08, 0]]} color="#a855f7" lineWidth={2.2} transparent opacity={classicalSent ? 0.25 : 0.85} />}
+      {aliceCoupled && <Line points={[[-1.47, 0.08, 0], [-1.08, 0.26, -0.14], [-0.68, 0.08, 0]]} color="#38bdf8" lineWidth={2.2} transparent opacity={0.8} />}
+      {classicalSent && <Line points={[[-1.05, 0.92, 0], [0.55, 1.15, 0], [2.15, 0.78, 0]]} color="#34d399" lineWidth={1.8} dashed dashSize={0.12} gapSize={0.08} />}
     </group>
   );
 }
@@ -309,15 +364,12 @@ function GroverCurveSvg({ curve, selectedIterations, optimalIterations }) {
           const isOpt = pt.iteration === optimalIterations;
           return (
             <g key={pt.iteration}>
-              <circle
-                cx={toX(pt.iteration)}
-                cy={toY(pt.probability)}
-                r={isSel ? 5.5 : isOpt ? 4 : 2.8}
-                fill={isSel ? "#38bdf8" : isOpt ? "#34d399" : "#a855f7"}
-              />
-              <text x={toX(pt.iteration)} y={h - padB + 14} textAnchor="middle" fill={isSel ? "#38bdf8" : "#94a3b8"} fontSize="9">
-                {pt.iteration}
-              </text>
+              <circle cx={toX(pt.iteration)} cy={toY(pt.probability)} r={isSel ? 5.5 : isOpt ? 4 : 2.8} fill={isSel ? "#38bdf8" : isOpt ? "#34d399" : "#a855f7"} />
+              {(curve.length <= 10 || pt.iteration % 2 === 0 || isSel || isOpt) && (
+                <text x={toX(pt.iteration)} y={h - padB + 14} textAnchor="middle" fill={isSel ? "#38bdf8" : "#94a3b8"} fontSize="9">
+                  {pt.iteration}
+                </text>
+              )}
             </g>
           );
         })}
@@ -342,6 +394,11 @@ export default function AlgorithmsLab() {
   const [markedIndex, setMarkedIndex] = useState(5);
   const [groverIterations, setGroverIterations] = useState(2);
 
+  const [shorN, setShorN] = useState(15);
+  const [shorA, setShorA] = useState(7);
+  const [shorCountingQubits, setShorCountingQubits] = useState(4);
+  const [shorSampledM, setShorSampledM] = useState(4);
+
   const [tpThetaDeg, setTpThetaDeg] = useState(65);
   const [tpPhiDeg, setTpPhiDeg] = useState(40);
   const [tpOutcome, setTpOutcome] = useState("10");
@@ -358,6 +415,12 @@ export default function AlgorithmsLab() {
     [groverQubits, markedIndex, groverIterations]
   );
 
+  const shorPreset = useMemo(() => SHOR_CASES.find((c) => c.N === shorN) ?? SHOR_CASES[0], [shorN]);
+  const shorSim = useMemo(
+    () => buildShorSimulation(shorN, shorA, shorCountingQubits, shorSampledM),
+    [shorN, shorA, shorCountingQubits, shorSampledM]
+  );
+
   const teleportSim = useMemo(
     () => buildTeleportationSimulation((tpThetaDeg * Math.PI) / 180, (tpPhiDeg * Math.PI) / 180, tpOutcome),
     [tpThetaDeg, tpPhiDeg, tpOutcome]
@@ -372,10 +435,11 @@ export default function AlgorithmsLab() {
 
   const activeData = useMemo(() => {
     if (algorithm === "grover") return { steps: groverSim.steps, qubits: groverSim.qubits, qiskitCode: groverSim.qiskitCode };
+    if (algorithm === "shor") return { steps: shorSim.steps, qubits: shorSim.countingQubits, qiskitCode: shorSim.qiskitCode };
     if (algorithm === "teleportation") return { steps: teleportSim.steps, qubits: 3, qiskitCode: teleportSim.qiskitCode };
     if (algorithm === "deutsch-jozsa") return { steps: djSim.steps, qubits: djSim.totalQubits, qiskitCode: djSim.qiskitCode };
     return { steps: qftSim.steps, qubits: qftSim.qubits, qiskitCode: qftSim.qiskitCode };
-  }, [algorithm, groverSim, teleportSim, djSim, qftSim]);
+  }, [algorithm, groverSim, shorSim, teleportSim, djSim, qftSim]);
 
   const clampedStepIdx = Math.min(stepIdx, activeData.steps.length - 1);
   const currentStep = activeData.steps[clampedStepIdx];
@@ -408,6 +472,23 @@ export default function AlgorithmsLab() {
     setCounts(null);
   };
 
+  const sampleShorPeak = () => {
+    unlockAudio();
+    playQuantumChime(700);
+    const draw = Math.random();
+    let acc = 0;
+    let picked = 0;
+    for (let m = 0; m < shorSim.qftProbabilities.length; m += 1) {
+      acc += shorSim.qftProbabilities[m];
+      if (draw < acc) {
+        picked = m;
+        break;
+      }
+    }
+    setShorSampledM(picked);
+    setStepIdx(shorSim.steps.length - 1);
+  };
+
   const pct = (v) => `${(v * 100).toFixed(2)}%`;
 
   const teleportStepInfo =
@@ -418,6 +499,8 @@ export default function AlgorithmsLab() {
           stepId: currentStep.id,
         }
       : null;
+
+  const groverMaxIter = Math.min(16, Math.max(6, groverSim.optimalIterations + 3));
 
   return (
     <div className="algo-lab-root">
@@ -440,12 +523,14 @@ export default function AlgorithmsLab() {
               <span className="eyebrow">PHASE 07 · QUANTUM ALGORITHM OBSERVATORY</span>
               <h2>
                 {algorithm === "grover"
-                  ? "Grover Amplitude Constellation"
-                  : algorithm === "teleportation"
-                    ? "Three-Qubit Teleportation Chamber"
-                    : algorithm === "deutsch-jozsa"
-                      ? "Deutsch–Jozsa Interference Stage"
-                      : "Quantum Fourier Phase Spiral"}
+                  ? "3D Grover Amplitude Plane & Constellation"
+                  : algorithm === "shor"
+                    ? `Shor's Factoring · QFT Period Spectrum (N=${shorN}, a=${shorA})`
+                    : algorithm === "teleportation"
+                      ? "Three-Qubit Teleportation Chamber"
+                      : algorithm === "deutsch-jozsa"
+                        ? "Deutsch–Jozsa Interference Stage"
+                        : "Quantum Fourier Phase Spiral"}
               </h2>
             </div>
             <div className="bloch-coords-pill">
@@ -454,10 +539,10 @@ export default function AlgorithmsLab() {
             </div>
           </div>
 
-          <div className="canvas-wrapper" style={{ height: 390 }}>
-            <Canvas camera={{ position: [0, 2.35, 5.7], fov: 44 }} dpr={[1, 2]}>
+          <div className="canvas-wrapper" style={{ height: 400 }}>
+            <Canvas camera={{ position: [0, 2.2, 6.4], fov: 44 }} dpr={[1, 2]}>
               <color attach="background" args={["#050814"]} />
-              <ambientLight intensity={0.65} />
+              <ambientLight intensity={0.7} />
               <pointLight position={[2, 4, 4]} intensity={2} color="#38bdf8" />
               <pointLight position={[-3, 2, -2]} intensity={1.5} color="#a855f7" />
               <Stars radius={30} depth={22} count={800} factor={2} fade speed={0.35} />
@@ -465,26 +550,45 @@ export default function AlgorithmsLab() {
 
               {algorithm === "teleportation" && teleportStepInfo ? (
                 <TeleportationStage {...teleportStepInfo} />
+              ) : algorithm === "grover" ? (
+                <group>
+                  <GroverPlane3D
+                    planeTrajectory={groverSim.planeTrajectory}
+                    activeStepId={currentStep.id}
+                    groverAngleRad={groverSim.groverAngleRad}
+                  />
+                  <AmplitudeConstellation
+                    algorithm={algorithm}
+                    state={currentStep.state}
+                    probabilities={currentStep.probabilities}
+                    qubits={activeData.qubits}
+                    markedIndex={groverSim.markedIndex}
+                    offsetX={1.85}
+                  />
+                </group>
               ) : (
                 <AmplitudeConstellation
                   algorithm={algorithm}
                   state={currentStep.state}
                   probabilities={currentStep.probabilities}
                   qubits={activeData.qubits}
-                  markedIndex={algorithm === "grover" ? groverSim.markedIndex : 0}
+                  markedIndex={0}
+                  shorInfo={algorithm === "shor" ? { sampledM: shorSim.sampledM, truePeriod: shorSim.truePeriod, Q: shorSim.Q } : undefined}
                 />
               )}
 
-              <OrbitControls enablePan={false} minDistance={3.6} maxDistance={9.5} />
+              <OrbitControls enablePan={false} minDistance={3.6} maxDistance={10.5} />
             </Canvas>
             <div className="canvas-hint">
               {algorithm === "grover"
-                ? "Cyan = amplified · Pink below plane = negative oracle phase · Drag to orbit"
-                : algorithm === "teleportation"
-                  ? "Violet arc = Bell pair · Dashed green = classical bits · Drag to orbit"
-                  : algorithm === "qft"
-                    ? "Pillar height = |αₖ|² · Top needle = phase arg(αₖ) · Drag to orbit"
-                    : "Cyan = |0…0⟩ query target · Violet = orthogonal states · Drag to orbit"}
+                ? "Left = 3D amplitude plane (oracle inversion + diffusion) · Right = state constellation · Drag to orbit"
+                : algorithm === "shor"
+                  ? `Cyan pillar = sampled frequency m=${shorSim.sampledM} · Height = QFT probability · Drag to orbit`
+                  : algorithm === "teleportation"
+                    ? "Violet arc = Bell pair · Dashed green = classical bits · Drag to orbit"
+                    : algorithm === "qft"
+                      ? "Pillar height = |αₖ|² · Top needle = phase arg(αₖ) · Drag to orbit"
+                      : "Cyan = |0…0⟩ query target · Violet = orthogonal states · Drag to orbit"}
             </div>
           </div>
 
@@ -506,34 +610,13 @@ export default function AlgorithmsLab() {
           </div>
 
           <div className="action-row">
-            <button
-              className="btn-secondary"
-              disabled={clampedStepIdx === 0}
-              onClick={() => {
-                setAutoPlay(false);
-                setStepIdx(0);
-              }}
-            >
+            <button className="btn-secondary" disabled={clampedStepIdx === 0} onClick={() => { setAutoPlay(false); setStepIdx(0); }}>
               <ChevronLeft size={15} /> Start
             </button>
-            <button
-              className="btn-secondary"
-              disabled={clampedStepIdx === 0}
-              onClick={() => {
-                setAutoPlay(false);
-                setStepIdx((s) => Math.max(0, s - 1));
-              }}
-            >
+            <button className="btn-secondary" disabled={clampedStepIdx === 0} onClick={() => { setAutoPlay(false); setStepIdx((s) => Math.max(0, s - 1)); }}>
               Prev
             </button>
-            <button
-              className="btn-secondary"
-              disabled={clampedStepIdx >= activeData.steps.length - 1}
-              onClick={() => {
-                setAutoPlay(false);
-                setStepIdx((s) => Math.min(activeData.steps.length - 1, s + 1));
-              }}
-            >
+            <button className="btn-secondary" disabled={clampedStepIdx >= activeData.steps.length - 1} onClick={() => { setAutoPlay(false); setStepIdx((s) => Math.min(activeData.steps.length - 1, s + 1)); }}>
               Next <ChevronRight size={15} />
             </button>
             <button
@@ -571,11 +654,50 @@ export default function AlgorithmsLab() {
           {algorithm === "grover" && (
             <div className="state-readout-grid" style={{ marginTop: 14 }}>
               <GroverPlaneSvg points={groverSim.planeTrajectory} activeStepId={currentStep.id} />
-              <GroverCurveSvg
-                curve={groverSim.theoreticalCurve}
-                selectedIterations={groverIterations}
-                optimalIterations={groverSim.optimalIterations}
-              />
+              <GroverCurveSvg curve={groverSim.theoreticalCurve} selectedIterations={groverIterations} optimalIterations={groverSim.optimalIterations} />
+            </div>
+          )}
+
+          {algorithm === "shor" && (
+            <div className="state-readout-grid" style={{ marginTop: 14 }}>
+              <div className="readout-box">
+                <span className="readout-label">QFT Frequency Peaks (click any m)</span>
+                <div className="algo-truth-grid">
+                  {shorSim.qftProbabilities
+                    .map((p, m) => ({ m, p }))
+                    .filter((x) => x.p > 0.015 || x.m === shorSim.sampledM)
+                    .slice(0, 16)
+                    .map(({ m, p }) => (
+                      <button
+                        key={m}
+                        className={`chip-btn ${m === shorSim.sampledM ? "active" : ""}`}
+                        style={{ display: "flex", justifyContent: "space-between", padding: "6px 8px" }}
+                        onClick={() => setShorSampledM(m)}
+                      >
+                        <span>m={m}</span>
+                        <strong>{pct(p)}</strong>
+                      </button>
+                    ))}
+                </div>
+                <span className="helper-text" style={{ marginTop: 8 }}>
+                  f(x) = {shorA}^x mod {shorN}: [{shorSim.modExpSequence.slice(0, 8).map((r) => r.fx).join(", ")}…] (period r = {shorSim.truePeriod})
+                </span>
+              </div>
+              <div className="readout-box">
+                <span className="readout-label">Continued Fractions ({shorSim.sampledM}/{shorSim.Q}) &amp; GCD</span>
+                <div className="algo-amp-scroll">
+                  {shorSim.convergents.map((cv, idx) => (
+                    <div key={idx} className="algo-amp-row">
+                      <code>a={cv.quotient}</code>
+                      <span>{cv.numerator} / {cv.denominator}</span>
+                      <b>den={cv.denominator}</b>
+                    </div>
+                  ))}
+                </div>
+                <span className="helper-text" style={{ color: shorSim.factors ? "#34d399" : "#f472b6" }}>
+                  {shorSim.factorSummary}
+                </span>
+              </div>
             </div>
           )}
 
@@ -583,21 +705,13 @@ export default function AlgorithmsLab() {
             <div className="state-readout-grid" style={{ marginTop: 14 }}>
               <div className="readout-box">
                 <span className="readout-label">Input Message q₀</span>
-                <div className="mono-math">
-                  α = {formatAmplitudeCompact(teleportSim.inputState[0])} | β = {formatAmplitudeCompact(teleportSim.inputState[1])}
-                </div>
-                <span className="helper-text">
-                  Bloch: ({teleportSim.inputBloch.x.toFixed(2)}, {teleportSim.inputBloch.y.toFixed(2)}, {teleportSim.inputBloch.z.toFixed(2)})
-                </span>
+                <div className="mono-math">α = {formatAmplitudeCompact(teleportSim.inputState[0])} | β = {formatAmplitudeCompact(teleportSim.inputState[1])}</div>
+                <span className="helper-text">Bloch: ({teleportSim.inputBloch.x.toFixed(2)}, {teleportSim.inputBloch.y.toFixed(2)}, {teleportSim.inputBloch.z.toFixed(2)})</span>
               </div>
               <div className="readout-box">
                 <span className="readout-label">Bob Reduced State q₂ (No-Signaling Monitor)</span>
-                <div className="mono-math">
-                  Purity Tr(ρ₂²) = {teleportStepInfo.bobReduced.purity.toFixed(3)} · P(0) = {pct(teleportStepInfo.bobReduced.p0)}
-                </div>
-                <span className="helper-text">
-                  Bloch: ({teleportStepInfo.bobReduced.x.toFixed(2)}, {teleportStepInfo.bobReduced.y.toFixed(2)}, {teleportStepInfo.bobReduced.z.toFixed(2)})
-                </span>
+                <div className="mono-math">Purity Tr(ρ₂²) = {teleportStepInfo.bobReduced.purity.toFixed(3)} · P(0) = {pct(teleportStepInfo.bobReduced.p0)}</div>
+                <span className="helper-text">Bloch: ({teleportStepInfo.bobReduced.x.toFixed(2)}, {teleportStepInfo.bobReduced.y.toFixed(2)}, {teleportStepInfo.bobReduced.z.toFixed(2)})</span>
               </div>
             </div>
           )}
@@ -623,9 +737,7 @@ export default function AlgorithmsLab() {
                       <code>|{idx.toString(2).padStart(djInputQubits, "0")}⟩</code>
                       <span className="mono-val">{pct(prob)}</span>
                     </div>
-                    <div className="algo-prob-track">
-                      <div style={{ width: `${prob * 100}%` }} />
-                    </div>
+                    <div className="algo-prob-track"><div style={{ width: `${prob * 100}%` }} /></div>
                   </div>
                 ))}
               </div>
@@ -675,20 +787,20 @@ export default function AlgorithmsLab() {
             {algorithm === "grover" && (
               <>
                 <div className="slider-group">
-                  <span className="section-label">Search Space Size (2^n)</span>
+                  <span className="section-label">Search Space Size (1–8 Qubits · Max 256)</span>
                   <div className="preset-grid">
-                    {[2, 3, 4].map((n) => (
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
                       <button
                         key={n}
                         className={`chip-btn ${groverQubits === n ? "active" : ""}`}
                         onClick={() => {
                           setGroverQubits(n);
                           setMarkedIndex((m) => Math.min(m, 2 ** n - 1));
-                          setGroverIterations(n === 2 ? 1 : n === 3 ? 2 : 3);
+                          setGroverIterations(Math.min(16, groverOptimalIterations(2 ** n)));
                           resetProgress();
                         }}
                       >
-                        {n} qubits ({2 ** n})
+                        {n}q ({2 ** n})
                       </button>
                     ))}
                   </div>
@@ -699,20 +811,27 @@ export default function AlgorithmsLab() {
                     <span>Marked Target |m⟩</span>
                     <span className="mono-val">|{groverSim.markedBitstring}⟩</span>
                   </div>
-                  <div className="preset-grid">
-                    {Array.from({ length: groverSim.dimension }, (_, idx) => (
-                      <button
-                        key={idx}
-                        className={`chip-btn ${groverSim.markedIndex === idx ? "active" : ""}`}
-                        onClick={() => {
-                          setMarkedIndex(idx);
-                          setCounts(null);
-                        }}
-                      >
-                        |{idx.toString(2).padStart(groverQubits, "0")}⟩
-                      </button>
-                    ))}
-                  </div>
+                  {groverQubits <= 4 ? (
+                    <div className="preset-grid">
+                      {Array.from({ length: groverSim.dimension }, (_, idx) => (
+                        <button
+                          key={idx}
+                          className={`chip-btn ${groverSim.markedIndex === idx ? "active" : ""}`}
+                          onClick={() => { setMarkedIndex(idx); setCounts(null); }}
+                        >
+                          |{idx.toString(2).padStart(groverQubits, "0")}⟩
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <input
+                      type="range"
+                      min="0"
+                      max={groverSim.dimension - 1}
+                      value={groverSim.markedIndex}
+                      onChange={(e) => { setMarkedIndex(Number(e.target.value)); setCounts(null); }}
+                    />
+                  )}
                 </div>
 
                 <div className="slider-group">
@@ -723,19 +842,79 @@ export default function AlgorithmsLab() {
                   <input
                     type="range"
                     min="0"
-                    max="6"
-                    value={groverIterations}
-                    onChange={(e) => {
-                      setGroverIterations(Number(e.target.value));
-                      setStepIdx(0);
-                      setCounts(null);
-                    }}
+                    max={groverMaxIter}
+                    value={Math.min(groverIterations, groverMaxIter)}
+                    onChange={(e) => { setGroverIterations(Number(e.target.value)); setStepIdx(0); setCounts(null); }}
                   />
                   <span className="helper-text">
                     {groverIterations > groverSim.optimalIterations
                       ? `Over-rotation! Past R=${groverSim.optimalIterations}, P(|${groverSim.markedBitstring}⟩) drops to ${pct(finalStep.probabilities[groverSim.markedIndex])}.`
                       : `Final marked probability: ${pct(finalStep.probabilities[groverSim.markedIndex])}`}
                   </span>
+                </div>
+              </>
+            )}
+
+            {algorithm === "shor" && (
+              <>
+                <div className="slider-group">
+                  <span className="section-label">Composite Integer N</span>
+                  <div className="preset-grid">
+                    {SHOR_CASES.map((cs) => (
+                      <button
+                        key={cs.N}
+                        className={`chip-btn ${shorN === cs.N ? "active" : ""}`}
+                        onClick={() => {
+                          setShorN(cs.N);
+                          setShorA(cs.recommendedBase);
+                          setShorCountingQubits(cs.recommendedCountingQubits);
+                          setShorSampledM(undefined);
+                          resetProgress();
+                        }}
+                      >
+                        {cs.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="slider-group">
+                  <div className="slider-label-row">
+                    <span>Coprime Base a</span>
+                    <span className="mono-val">a = {shorA} (true r = {shorSim.truePeriod})</span>
+                  </div>
+                  <div className="preset-grid">
+                    {shorPreset.coprimeBases.slice(0, 8).map((base) => (
+                      <button
+                        key={base}
+                        className={`chip-btn ${shorA === base ? "active" : ""}`}
+                        onClick={() => { setShorA(base); setShorSampledM(undefined); resetProgress(); }}
+                      >
+                        a={base}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="slider-group">
+                  <div className="slider-label-row">
+                    <span>Counting Register t</span>
+                    <span className="mono-val">{shorCountingQubits} qubits (Q={shorSim.Q})</span>
+                  </div>
+                  <div className="preset-grid">
+                    {[4, 5, 6].map((t) => (
+                      <button
+                        key={t}
+                        className={`chip-btn ${shorCountingQubits === t ? "active" : ""}`}
+                        onClick={() => { setShorCountingQubits(t); setShorSampledM(undefined); resetProgress(); }}
+                      >
+                        t={t} ({2 ** t})
+                      </button>
+                    ))}
+                  </div>
+                  <button className="btn-primary" style={{ marginTop: 12, width: "100%" }} onClick={sampleShorPeak}>
+                    <SparklesIcon size={14} /> Sample QFT Peak (Born Rule)
+                  </button>
                 </div>
               </>
             )}
@@ -749,11 +928,7 @@ export default function AlgorithmsLab() {
                       <button
                         key={pr.label}
                         className={`chip-btn ${tpThetaDeg === pr.thetaDeg && tpPhiDeg === pr.phiDeg ? "active" : ""}`}
-                        onClick={() => {
-                          setTpThetaDeg(pr.thetaDeg);
-                          setTpPhiDeg(pr.phiDeg);
-                          setCounts(null);
-                        }}
+                        onClick={() => { setTpThetaDeg(pr.thetaDeg); setTpPhiDeg(pr.phiDeg); setCounts(null); }}
                       >
                         {pr.label}
                       </button>
@@ -762,40 +937,22 @@ export default function AlgorithmsLab() {
                 </div>
 
                 <div className="slider-group">
-                  <div className="slider-label-row">
-                    <span>Polar θ</span>
-                    <span className="mono-val">{tpThetaDeg}°</span>
-                  </div>
+                  <div className="slider-label-row"><span>Polar θ</span><span className="mono-val">{tpThetaDeg}°</span></div>
                   <input type="range" min="0" max="180" value={tpThetaDeg} onChange={(e) => { setTpThetaDeg(Number(e.target.value)); setCounts(null); }} />
-                  <div className="slider-label-row" style={{ marginTop: 10 }}>
-                    <span>Azimuthal φ</span>
-                    <span className="mono-val">{tpPhiDeg}°</span>
-                  </div>
+                  <div className="slider-label-row" style={{ marginTop: 10 }}><span>Azimuthal φ</span><span className="mono-val">{tpPhiDeg}°</span></div>
                   <input type="range" min="-180" max="180" value={tpPhiDeg} onChange={(e) => { setTpPhiDeg(Number(e.target.value)); setCounts(null); }} />
                 </div>
 
                 <div className="slider-group">
-                  <div className="slider-label-row">
-                    <span>Alice Classical Bits m₀m₁</span>
-                    <span className="mono-val">{tpOutcome}</span>
-                  </div>
+                  <div className="slider-label-row"><span>Alice Classical Bits m₀m₁</span><span className="mono-val">{tpOutcome}</span></div>
                   <div className="preset-grid">
                     {["00", "01", "10", "11"].map((branch) => (
-                      <button
-                        key={branch}
-                        className={`chip-btn ${tpOutcome === branch ? "active" : ""}`}
-                        onClick={() => {
-                          setTpOutcome(branch);
-                          setCounts(null);
-                        }}
-                      >
+                      <button key={branch} className={`chip-btn ${tpOutcome === branch ? "active" : ""}`} onClick={() => { setTpOutcome(branch); setCounts(null); }}>
                         {branch}
                       </button>
                     ))}
                   </div>
-                  <span className="helper-text">
-                    Teleportation fidelity |⟨ψ|ψ_Bob⟩|² = {(teleportSim.fidelity * 100).toFixed(4)}%
-                  </span>
+                  <span className="helper-text">Teleportation fidelity |⟨ψ|ψ_Bob⟩|² = {(teleportSim.fidelity * 100).toFixed(4)}%</span>
                 </div>
               </>
             )}
@@ -806,14 +963,7 @@ export default function AlgorithmsLab() {
                   <span className="section-label">Query Qubits n (+ 1 ancilla)</span>
                   <div className="preset-grid">
                     {[2, 3].map((n) => (
-                      <button
-                        key={n}
-                        className={`chip-btn ${djInputQubits === n ? "active" : ""}`}
-                        onClick={() => {
-                          setDjInputQubits(n);
-                          resetProgress();
-                        }}
-                      >
+                      <button key={n} className={`chip-btn ${djInputQubits === n ? "active" : ""}`} onClick={() => { setDjInputQubits(n); resetProgress(); }}>
                         n = {n} ({2 ** n} inputs)
                       </button>
                     ))}
@@ -824,22 +974,12 @@ export default function AlgorithmsLab() {
                   <span className="section-label">Oracle Function U_f</span>
                   <div className="preset-grid">
                     {DEUTSCH_ORACLES.map((o) => (
-                      <button
-                        key={o.id}
-                        className={`chip-btn ${djOracle === o.id ? "active" : ""}`}
-                        onClick={() => {
-                          setDjOracle(o.id);
-                          setCounts(null);
-                        }}
-                      >
+                      <button key={o.id} className={`chip-btn ${djOracle === o.id ? "active" : ""}`} onClick={() => { setDjOracle(o.id); setCounts(null); }}>
                         {o.label}
                       </button>
                     ))}
                   </div>
-                  <span className="helper-text">
-                    P(|{"0".repeat(djInputQubits)}⟩) = {pct(djSim.zeroInputProbability)} →{" "}
-                    <strong>{djSim.oracleType.toUpperCase()}</strong> in 1 query.
-                  </span>
+                  <span className="helper-text">P(|{"0".repeat(djInputQubits)}⟩) = {pct(djSim.zeroInputProbability)} → <strong>{djSim.oracleType.toUpperCase()}</strong> in 1 query.</span>
                 </div>
               </>
             )}
@@ -850,15 +990,7 @@ export default function AlgorithmsLab() {
                   <span className="section-label">Register Size</span>
                   <div className="preset-grid">
                     {[2, 3, 4].map((n) => (
-                      <button
-                        key={n}
-                        className={`chip-btn ${qftQubits === n ? "active" : ""}`}
-                        onClick={() => {
-                          setQftQubits(n);
-                          setQftInput((x) => Math.min(x, 2 ** n - 1));
-                          resetProgress();
-                        }}
-                      >
+                      <button key={n} className={`chip-btn ${qftQubits === n ? "active" : ""}`} onClick={() => { setQftQubits(n); setQftInput((x) => Math.min(x, 2 ** n - 1)); resetProgress(); }}>
                         {n} qubits ({2 ** n})
                       </button>
                     ))}
@@ -866,20 +998,10 @@ export default function AlgorithmsLab() {
                 </div>
 
                 <div className="slider-group">
-                  <div className="slider-label-row">
-                    <span>Input Basis Integer |x⟩</span>
-                    <span className="mono-val">|{qftSim.inputBitstring}⟩ (x={qftSim.inputIndex})</span>
-                  </div>
+                  <div className="slider-label-row"><span>Input Basis Integer |x⟩</span><span className="mono-val">|{qftSim.inputBitstring}⟩ (x={qftSim.inputIndex})</span></div>
                   <div className="preset-grid">
                     {Array.from({ length: qftSim.dimension }, (_, idx) => (
-                      <button
-                        key={idx}
-                        className={`chip-btn ${qftSim.inputIndex === idx ? "active" : ""}`}
-                        onClick={() => {
-                          setQftInput(idx);
-                          setCounts(null);
-                        }}
-                      >
+                      <button key={idx} className={`chip-btn ${qftSim.inputIndex === idx ? "active" : ""}`} onClick={() => { setQftInput(idx); setCounts(null); }}>
                         {idx}
                       </button>
                     ))}
@@ -888,27 +1010,26 @@ export default function AlgorithmsLab() {
                     <span>Append Inverse QFT† round-trip</span>
                     <input type="checkbox" checked={qftInverse} onChange={(e) => { setQftInverse(e.target.checked); resetProgress(); }} />
                   </label>
-                  <span className="helper-text">
-                    Fidelity vs analytical {qftInverse ? `|${qftSim.inputBitstring}⟩` : "DFT"}: {(qftSim.fidelityWithTarget * 100).toFixed(6)}%
-                  </span>
+                  <span className="helper-text">Fidelity vs analytical {qftInverse ? `|${qftSim.inputBitstring}⟩` : "DFT"}: {(qftSim.fidelityWithTarget * 100).toFixed(6)}%</span>
                 </div>
               </>
             )}
 
             <div className="readout-box">
-              <span className="readout-label">State Vector Amplitudes (Step {clampedStepIdx + 1})</span>
+              <span className="readout-label">Top State Vector Amplitudes (Step {clampedStepIdx + 1})</span>
               <div className="algo-amp-scroll">
-                {currentStep.state.map((amp, idx) => {
-                  const prob = currentStep.probabilities[idx];
-                  if (prob < 1e-6 && currentStep.state.length > 8) return null;
-                  return (
+                {currentStep.state
+                  .map((amp, idx) => ({ amp, idx, prob: currentStep.probabilities[idx] }))
+                  .filter((x) => x.prob > 1e-6 || currentStep.state.length <= 8)
+                  .sort((a, b) => b.prob - a.prob)
+                  .slice(0, 24)
+                  .map(({ amp, idx, prob }) => (
                     <div key={idx} className="algo-amp-row">
                       <code>|{idx.toString(2).padStart(activeData.qubits, "0")}⟩</code>
                       <span>{formatAmplitudeCompact(amp)}</span>
                       <b>{pct(prob)}</b>
                     </div>
-                  );
-                })}
+                  ))}
               </div>
             </div>
 
@@ -934,7 +1055,7 @@ export default function AlgorithmsLab() {
               {counts && (
                 <div className="algo-counts-grid">
                   {Object.entries(counts)
-                    .sort((a, b) => a[0].localeCompare(b[0]))
+                    .sort((a, b) => b[1] - a[1])
                     .slice(0, 8)
                     .map(([basis, cnt]) => (
                       <div key={basis} className="algo-count-box">

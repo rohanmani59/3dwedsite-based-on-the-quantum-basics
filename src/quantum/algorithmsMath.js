@@ -233,11 +233,12 @@ function buildGroverQiskitCode(qubits, markedBitstring, iterations) {
     "qc.h(range(n))",
   ];
 
-  const mczBlock = [
-    "qc.h(n - 1)",
-    "qc.mcx(list(range(n - 1)), n - 1)",
-    "qc.h(n - 1)",
-  ];
+  const mczBlock =
+    qubits === 1
+      ? ["qc.z(0)"]
+      : qubits === 2
+        ? ["qc.cz(0, 1)"]
+        : ["qc.h(n - 1)", "qc.mcx(list(range(n - 1)), n - 1)", "qc.h(n - 1)"];
 
   for (let r = 1; r <= iterations; r += 1) {
     lines.push("", `# Iteration ${r}: Oracle U_f for |${markedBitstring}>`);
@@ -261,6 +262,7 @@ export function buildGroverSimulation(qubits, markedIndex, iterations) {
   const dimension = 2 ** qubits;
   const markedBitstring = markedIndex.toString(2).padStart(qubits, "0");
   const optimalIterations = groverOptimalIterations(dimension);
+  const groverAngleRad = Math.asin(1 / Math.sqrt(dimension));
   const steps = [];
   let current = zeroStateN(qubits);
 
@@ -330,6 +332,7 @@ export function buildGroverSimulation(qubits, markedIndex, iterations) {
     markedBitstring,
     iterations,
     optimalIterations,
+    groverAngleRad,
     steps,
     planeTrajectory,
     theoreticalCurve,
@@ -783,5 +786,253 @@ export function buildQftSimulation(qubits, inputIndex, includeInverse = false) {
     fidelityWithTarget,
     phases,
     qiskitCode: qiskitLines.join("\n"),
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* 5. SHOR'S FACTORING ALGORITHM                                              */
+/* -------------------------------------------------------------------------- */
+
+export const SHOR_CASES = [
+  { N: 15, label: "N = 15 (3 × 5)", coprimeBases: [2, 4, 7, 8, 11, 13, 14], recommendedBase: 7, recommendedCountingQubits: 4 },
+  { N: 21, label: "N = 21 (3 × 7)", coprimeBases: [2, 4, 5, 8, 10, 11, 13, 16], recommendedBase: 2, recommendedCountingQubits: 5 },
+  { N: 33, label: "N = 33 (3 × 11)", coprimeBases: [2, 4, 5, 7, 10, 13, 16, 20], recommendedBase: 5, recommendedCountingQubits: 5 },
+  { N: 35, label: "N = 35 (5 × 7)", coprimeBases: [2, 3, 4, 6, 8, 9, 11, 12], recommendedBase: 2, recommendedCountingQubits: 5 },
+];
+
+export function gcd(a, b) {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+
+export function modPow(base, exp, mod) {
+  if (mod === 1) return 0;
+  let result = 1;
+  let b = ((base % mod) + mod) % mod;
+  let e = exp;
+  while (e > 0) {
+    if ((e & 1) === 1) result = (result * b) % mod;
+    e >>= 1;
+    b = (b * b) % mod;
+  }
+  return result;
+}
+
+export function continuedFractionConvergents(numerator, denominator, maxDenominator) {
+  if (denominator <= 0) return [];
+  if (numerator === 0) return [{ quotient: 0, numerator: 0, denominator: 1 }];
+  const out = [];
+  let num = numerator;
+  let den = denominator;
+  let pPrev = 0;
+  let pCurr = 1;
+  let qPrev = 1;
+  let qCurr = 0;
+  while (den !== 0) {
+    const q = Math.floor(num / den);
+    const pNext = q * pCurr + pPrev;
+    const qNext = q * qCurr + qPrev;
+    if (qNext >= maxDenominator) break;
+    out.push({ quotient: q, numerator: pNext, denominator: qNext });
+    pPrev = pCurr;
+    pCurr = pNext;
+    qPrev = qCurr;
+    qCurr = qNext;
+    const rem = num % den;
+    num = den;
+    den = rem;
+  }
+  return out;
+}
+
+export function trueMultiplicativeOrder(a, N) {
+  if (gcd(a, N) !== 1) return 0;
+  let val = a % N;
+  let r = 1;
+  while (val !== 1 && r <= N) {
+    val = (val * a) % N;
+    r += 1;
+  }
+  return val === 1 ? r : 0;
+}
+
+function applyExactQft(state, qubits) {
+  let current = state;
+  for (let j = 0; j < qubits; j += 1) {
+    current = applySingleN(current, qubits, "H", j);
+    for (let k = j + 1; k < qubits; k += 1) {
+      current = applyControlledPhaseN(current, qubits, k, j, Math.PI / 2 ** (k - j));
+    }
+  }
+  for (let j = 0; j < Math.floor(qubits / 2); j += 1) {
+    current = applySwapN(current, qubits, j, qubits - 1 - j);
+  }
+  return current;
+}
+
+export function buildShorSimulation(N, a, countingQubits, selectedM, workSampleIndex = 0) {
+  const Q = 2 ** countingQubits;
+  const g = gcd(a, N);
+  const modExpSequence = Array.from({ length: Q }, (_, x) => ({ x, fx: modPow(a, x, N) }));
+  const observedWorkValue = modExpSequence[Math.abs(workSampleIndex) % Q].fx;
+  const periodicSupportIndices = modExpSequence.filter((row) => row.fx === observedWorkValue).map((row) => row.x);
+  const truePeriod = trueMultiplicativeOrder(a, N);
+
+  const steps = [];
+  let current = zeroStateN(countingQubits);
+  const pushStep = (id, label, stage, detail, gateSummary) => {
+    steps.push({ id, label, stage, detail, gateSummary, state: current, probabilities: probabilitiesN(current) });
+  };
+
+  pushStep(
+    "init",
+    `Initialize |0…0⟩|1⟩ (N=${N}, a=${a})`,
+    "Initialize",
+    `Counting register has t = ${countingQubits} qubits (Q = ${Q}); work register starts in |1⟩.`,
+    `|0⟩⊗${countingQubits} ⊗ |1⟩`
+  );
+
+  current = applyAllHadamards(current, countingQubits);
+  pushStep(
+    "superposition",
+    `Superpose counting register H⊗${countingQubits}`,
+    "Prepare",
+    `Creates 1/√${Q} ∑|x⟩ across all ${Q} exponents.`,
+    `H on q0…q${countingQubits - 1}`
+  );
+
+  pushStep(
+    "modexp",
+    `Modular exponentiation |x⟩|${a}^x mod ${N}⟩`,
+    "Entangle",
+    `Entangles counting register |x⟩ with periodic values ${a}^x mod ${N} (period r = ${truePeriod || "N/A"}).`,
+    `U_{${a}, ${N}}|x⟩|1⟩`
+  );
+
+  current = normalizeStateN(current.map((_, x) => (modExpSequence[x].fx === observedWorkValue ? c(1, 0) : c(0, 0))));
+  pushStep(
+    "work-collapse",
+    `Work register → |${observedWorkValue}⟩ (comb)`,
+    "Periodic Comb",
+    `Projects counting register onto periodic subset {${periodicSupportIndices.slice(0, 6).join(", ")}${periodicSupportIndices.length > 6 ? ", …" : ""}}.`,
+    `Project f(x)=${observedWorkValue}`
+  );
+
+  current = applyExactQft(current, countingQubits);
+  const qftProbabilities = probabilitiesN(current);
+  pushStep(
+    "qft",
+    `Apply QFT_${Q} on counting register`,
+    "Period Peaks",
+    `QFT transforms spacing r into frequency peaks near integer multiples of Q/r = ${Q}/${truePeriod || "?"}.`,
+    `QFT on ${countingQubits} qubits`
+  );
+
+  let defaultM = 0;
+  let bestProb = -1;
+  for (let m = 1; m < Q; m += 1) {
+    if (qftProbabilities[m] > bestProb) {
+      bestProb = qftProbabilities[m];
+      defaultM = m;
+    }
+  }
+  const sampledM =
+    selectedM !== undefined && Number.isInteger(selectedM) && selectedM >= 0 && selectedM < Q ? selectedM : defaultM;
+
+  const convergents = g > 1 ? [] : continuedFractionConvergents(sampledM, Q, N);
+  let candidatePeriod = null;
+  let candidateValid = false;
+  let factors = null;
+  let factorSummary = "";
+
+  if (g > 1) {
+    factors = [g, N / g];
+    candidateValid = true;
+    factorSummary = `Classical shortcut: gcd(${a}, ${N}) = ${g} → ${g} × ${N / g} = ${N}.`;
+  } else if (sampledM === 0) {
+    factorSummary = "Measured m = 0 (trivial peak). Sample another non-zero QFT peak m.";
+  } else {
+    const candidates = [];
+    for (let i = convergents.length - 1; i >= 0; i -= 1) {
+      const den = convergents[i].denominator;
+      if (den > 1 && den < N) {
+        candidates.push(den);
+        if (2 * den < N) candidates.push(2 * den);
+      }
+    }
+    for (const rCand of candidates) {
+      if (modPow(a, rCand, N) === 1) {
+        candidatePeriod = rCand;
+        candidateValid = true;
+        break;
+      }
+    }
+    if (!candidatePeriod && convergents.length > 0) candidatePeriod = convergents[convergents.length - 1].denominator;
+
+    if (!candidateValid || !candidatePeriod) {
+      factorSummary = `Convergents for ${sampledM}/${Q} did not yield r with ${a}^r ≡ 1 (mod ${N}). Pick another peak.`;
+    } else if (candidatePeriod % 2 !== 0) {
+      factorSummary = `Period r = ${candidatePeriod} is odd; choose another coprime base a.`;
+    } else {
+      const halfPower = modPow(a, candidatePeriod / 2, N);
+      if (halfPower === N - 1) {
+        factorSummary = `r = ${candidatePeriod} gives ${a}^{${candidatePeriod / 2}} ≡ -1 (mod ${N}); pick another base a.`;
+      } else {
+        const f1 = gcd(halfPower - 1, N);
+        const f2 = gcd(halfPower + 1, N);
+        const nontrivial = [f1, f2].find((f) => f > 1 && f < N);
+        if (nontrivial) {
+          const other = N / nontrivial;
+          factors = nontrivial <= other ? [nontrivial, other] : [other, nontrivial];
+          factorSummary = `Success! r = ${candidatePeriod} → gcd(${a}^{${candidatePeriod / 2}}±1, ${N}) = {${f1}, ${f2}} → ${N} = ${factors[0]} × ${factors[1]}.`;
+        } else {
+          factorSummary = `Extracted factors were trivial for r = ${candidatePeriod}; retry with another peak.`;
+        }
+      }
+    }
+  }
+
+  const qiskitCode = [
+    "import numpy as np",
+    "from fractions import Fraction",
+    "from math import gcd",
+    "from qiskit import QuantumCircuit",
+    "",
+    `N, a, t = ${N}, ${a}, ${countingQubits}`,
+    "qc = QuantumCircuit(t, t)",
+    "qc.h(range(t))",
+    "for j in range(t):",
+    "    qc.h(j)",
+    "    for k in range(j + 1, t):",
+    "        qc.cp(np.pi / (2 ** (k - j)), k, j)",
+    "for j in range(t // 2):",
+    "    qc.swap(j, t - 1 - j)",
+    "qc.measure(range(t), range(t))",
+  ].join("\n");
+
+  return {
+    N,
+    a,
+    countingQubits,
+    Q,
+    truePeriod,
+    modExpSequence,
+    observedWorkValue,
+    periodicSupportIndices,
+    steps,
+    qftProbabilities,
+    sampledM,
+    convergents,
+    candidatePeriod,
+    candidateValid,
+    factors,
+    factorSummary,
+    qiskitCode,
   };
 }
