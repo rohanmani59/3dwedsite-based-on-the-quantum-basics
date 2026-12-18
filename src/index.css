@@ -19,12 +19,13 @@
   padding: 0;
 }
 
+html,
 body {
   background-color: var(--bg-deep);
   color: var(--text-main);
   font-family: "Inter", system-ui, -apple-system, sans-serif;
   min-height: 100vh;
-  overflow-x: hidden;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -35,6 +36,7 @@ h1, h2, h3, .brand-name {
 .app-shell {
   position: relative;
   min-height: 100vh;
+  overflow-x: clip;
   background:
     radial-gradient(circle at 18% 12%, rgba(56, 189, 248, 0.14), transparent 42%),
     radial-gradient(circle at 82% 80%, rgba(168, 85, 247, 0.14), transparent 45%),
@@ -336,14 +338,21 @@ h1, h2, h3, .brand-name {
 }
 
 /* Lab Layout */
+.algo-lab-root {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .lab-layout {
   display: grid;
-  grid-template-columns: 1.35fr 1fr;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
 
 .panel-card {
+  min-width: 0;
+  max-width: 100%;
   background: var(--bg-card);
   backdrop-filter: blur(14px);
   border: 1px solid var(--border-subtle);
@@ -439,12 +448,13 @@ h1, h2, h3, .brand-name {
 /* Readout boxes */
 .state-readout-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
   margin-top: 14px;
 }
 
 .readout-box {
+  min-width: 0;
   background: rgba(8, 13, 30, 0.9);
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
@@ -972,7 +982,7 @@ input[type="range"] {
 @media (max-width: 1080px) {
   .hero-grid,
   .lab-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .module-cards-grid {
@@ -997,7 +1007,10 @@ input[type="range"] {
 .algo-timeline-row {
   display: flex;
   gap: 8px;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
+  scrollbar-width: thin;
   padding: 14px 2px 6px;
 }
 
@@ -1048,7 +1061,7 @@ input[type="range"] {
 
 .algo-amp-row {
   display: grid;
-  grid-template-columns: 60px minmax(0, 1fr) 58px;
+  grid-template-columns: minmax(60px, auto) minmax(0, 1fr) 58px;
   gap: 8px;
   align-items: center;
   padding: 6px 0;
