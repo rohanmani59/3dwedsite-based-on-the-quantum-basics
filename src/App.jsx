@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Atom, Cpu, GitBranch, Activity, Home, Volume2, VolumeX } from "lucide-react";
+import { Atom, Cpu, GitBranch, Activity, Home, Volume2, VolumeX, Sparkles } from "lucide-react";
 import QuantumHero from "./components/QuantumHero";
 import SingleQubitLab from "./components/SingleQubitLab";
 import EntanglementLab from "./components/EntanglementLab";
 import MeasurementLab from "./components/MeasurementLab";
+import AlgorithmsLab from "./components/AlgorithmsLab";
 import { playQuantumChime, setSoundEnabled, unlockAudio } from "./audio/rohanAudio";
 
 const NAV_ITEMS = [
@@ -13,6 +14,7 @@ const NAV_ITEMS = [
   { id: "gates", label: "02 · Gates", icon: Cpu },
   { id: "entanglement", label: "03 · Entanglement", icon: GitBranch },
   { id: "measurement", label: "04 · Measurement", icon: Activity },
+  { id: "algorithms", label: "05 · Algorithms", icon: Sparkles },
 ];
 
 export default function App() {
@@ -101,6 +103,7 @@ export default function App() {
             )}
             {activeView === "entanglement" && <EntanglementLab />}
             {activeView === "measurement" && <MeasurementLab />}
+            {activeView === "algorithms" && <AlgorithmsLab />}
           </motion.div>
         </AnimatePresence>
       </main>

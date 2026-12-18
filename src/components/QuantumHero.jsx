@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { Float, Line, OrbitControls, Sparkles, Stars } from "@react-three/drei";
 import { AnimatePresence, motion } from "framer-motion";
-import { Atom, Cpu, GitBranch, Activity, ArrowRight, Volume2 } from "lucide-react";
+import { Atom, Cpu, GitBranch, Activity, ArrowRight, Volume2, Sparkles as SparklesIcon } from "lucide-react";
 import RohanAvatar from "./RohanAvatar";
 import { playRohanSequenceAudio, stopSpeech, unlockAudio } from "../audio/rohanAudio";
 
@@ -199,6 +199,15 @@ const MODULES = [
     detail: "Test Born rule probabilities in X, Y, and Z bases with live shot histograms.",
     icon: Activity,
     accent: "pink",
+  },
+  {
+    id: "algorithms",
+    number: "05",
+    title: "Algorithms",
+    subtitle: "Watch interference solve.",
+    detail: "Step through Grover's Search, Teleportation, Deutsch–Jozsa, and QFT in 3D.",
+    icon: SparklesIcon,
+    accent: "cyan",
   },
 ];
 
