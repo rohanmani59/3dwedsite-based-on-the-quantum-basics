@@ -94,7 +94,7 @@ function GroverPlane3D({ planeTrajectory, activeStepId, groverAngleRad }) {
   const vecColor = (active?.markedAmplitude ?? 0) < -1e-6 ? "#f472b6" : "#38bdf8";
 
   return (
-    <group position={[-1.45, 0.05, 0]}>
+    <group position={[-2.15, 0.05, 0]}>
       <Line points={circlePts} color="#64748b" transparent opacity={0.45} lineWidth={1.3} />
       <Line points={[[-1.6, 0, 0], [1.6, 0, 0]]} color="#94a3b8" transparent opacity={0.45} lineWidth={1} />
       <Line points={[[0, -1.6, 0], [0, 1.6, 0]]} color="#38bdf8" transparent opacity={0.45} lineWidth={1} />
@@ -146,7 +146,7 @@ function AmplitudeConstellation({ algorithm, state, probabilities, qubits, marke
   }, [state.length, algorithm, probabilities, markedIndex, shorInfo]);
 
   const count = displayIndices.length;
-  const radius = count <= 4 ? 1.55 : count <= 8 ? 2.05 : 2.3;
+  const radius = count <= 4 ? 1.45 : count <= 8 ? 1.75 : 1.85;
   const groupRef = useRef();
 
   useFrame(({ clock }) => {
@@ -219,7 +219,7 @@ function AmplitudeConstellation({ algorithm, state, probabilities, qubits, marke
             )}
 
             {(count <= 10 || slot % 2 === 0 || isMarked || prob > 0.06) && (
-              <Html position={[0, -0.34, 0]} center>
+              <Html position={[0, qubits >= 6 && count > 8 && slot % 2 === 1 ? -0.58 : -0.32, 0]} center>
                 <span className={`ket-label ${isMarked ? "ket-y" : ""}`}>{label}</span>
               </Html>
             )}
@@ -389,6 +389,8 @@ export default function AlgorithmsLab() {
   const [counts, setCounts] = useState(null);
   const [codeOpen, setCodeOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const timelineRef = useRef(null);
+  const activeChipRef = useRef(null);
 
   const [groverQubits, setGroverQubits] = useState(3);
   const [markedIndex, setMarkedIndex] = useState(5);
@@ -456,6 +458,17 @@ export default function AlgorithmsLab() {
     }, 900);
     return () => clearTimeout(timer);
   }, [autoPlay, clampedStepIdx, activeData.steps.length]);
+
+  useEffect(() => {
+    const container = timelineRef.current;
+    const chip = activeChipRef.current;
+    if (!container || !chip) return;
+    const targetLeft = chip.offsetLeft - container.clientWidth / 2 + chip.clientWidth / 2;
+    container.scrollTo({
+      left: Math.max(0, targetLeft),
+      behavior: "smooth",
+    });
+  }, [clampedStepIdx, algorithm, groverQubits, groverIterations]);
 
   const switchAlgo = (next) => {
     unlockAudio();
@@ -540,7 +553,7 @@ export default function AlgorithmsLab() {
           </div>
 
           <div className="canvas-wrapper" style={{ height: 400 }}>
-            <Canvas camera={{ position: [0, 2.2, 6.4], fov: 44 }} dpr={[1, 2]}>
+            <Canvas camera={{ position: [0, 2.25, 7.4], fov: 44 }} dpr={[1, 2]}>
               <color attach="background" args={["#050814"]} />
               <ambientLight intensity={0.7} />
               <pointLight position={[2, 4, 4]} intensity={2} color="#38bdf8" />
@@ -563,7 +576,7 @@ export default function AlgorithmsLab() {
                     probabilities={currentStep.probabilities}
                     qubits={activeData.qubits}
                     markedIndex={groverSim.markedIndex}
-                    offsetX={1.85}
+                    offsetX={1.75}
                   />
                 </group>
               ) : (
@@ -577,7 +590,7 @@ export default function AlgorithmsLab() {
                 />
               )}
 
-              <OrbitControls enablePan={false} minDistance={3.6} maxDistance={10.5} />
+              <OrbitControls enablePan={false} minDistance={3.6} maxDistance={11.5} />
             </Canvas>
             <div className="canvas-hint">
               {algorithm === "grover"
@@ -592,10 +605,11 @@ export default function AlgorithmsLab() {
             </div>
           </div>
 
-          <div className="algo-timeline-row">
+          <div className="algo-timeline-row" ref={timelineRef}>
             {activeData.steps.map((st, idx) => (
               <button
                 key={st.id}
+                ref={idx === clampedStepIdx ? activeChipRef : null}
                 className={`algo-step-chip ${idx === clampedStepIdx ? "active" : ""}`}
                 onClick={() => {
                   setAutoPlay(false);
