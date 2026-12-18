@@ -248,7 +248,7 @@ export default function QuantumHero({ onEnterLab }) {
           </h1>
 
           <p className="hero-subtitle">
-            Welcome to <strong>QuantumVerse</strong> — created by{" "}
+            Welcome to <strong>The QuantumUniverse</strong> — created by{" "}
             <strong>Rohan</strong>. Understand quantum computing by seeing,
             touching, and experimenting with quantum concepts in real time.
           </p>
@@ -303,8 +303,8 @@ export default function QuantumHero({ onEnterLab }) {
                 </div>
                 <p>
                   {phase === "laughing"
-                    ? "Haha! Welcome to QuantumVerse — created by me, Rohan! Let's explore qubits, gates & entanglement together!"
-                    : "I created QuantumVerse to make quantum computing visual and interactive. Click me anytime to walk & laugh!"}
+                    ? "Haha! Welcome to The QuantumUniverse — created by me, Rohan! Let's explore qubits, gates & entanglement together!"
+                    : "I created The QuantumUniverse to make quantum computing visual and interactive. Click me anytime to walk & laugh!"}
                 </p>
                 <button className="rohan-replay-btn" onClick={triggerWalkAndLaugh}>
                   <Volume2 size={12} />
@@ -344,7 +344,7 @@ export default function QuantumHero({ onEnterLab }) {
             <OrbitControls enableZoom={false} enablePan={false} />
           </Canvas>
           <div className="hero-canvas-caption">
-            Rohan · Creator of QuantumVerse · Click Rohan to walk &amp; laugh
+            Rohan · Creator of The QuantumUniverse · Click Rohan to walk &amp; laugh
           </div>
         </motion.div>
       </div>

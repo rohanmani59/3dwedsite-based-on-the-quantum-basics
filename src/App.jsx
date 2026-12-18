@@ -55,7 +55,7 @@ export default function App() {
         <button className="brand-btn" onClick={() => setActiveView("home")}>
           <span className="brand-orb" />
           <div className="brand-text">
-            <span className="brand-name">QUANTUMVERSE</span>
+            <span className="brand-name">THE QUANTUMUNIVERSE</span>
             <span className="brand-sub">CREATED BY ROHAN · 3D QUANTUM LAB</span>
           </div>
         </button>
@@ -109,7 +109,7 @@ export default function App() {
       </main>
 
       <footer className="site-footer">
-        QuantumVerse · Interactive 3D Quantum Computing Platform — Created by{" "}
+        The QuantumUniverse · Interactive 3D Quantum Computing Platform — Created by{" "}
         <strong>Rohan</strong>
       </footer>
     </div>

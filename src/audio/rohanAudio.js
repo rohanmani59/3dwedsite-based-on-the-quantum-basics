@@ -192,7 +192,7 @@ export function speakRohanIntro() {
 
   const doSpeak = () => {
     const utterance = new SpeechSynthesisUtterance(
-      "Haha! Hi, I'm Rohan, creator of QuantumVerse. Welcome to my interactive 3D quantum computing lab!"
+      "Haha! Hi, I'm Rohan, creator of The QuantumUniverse. Welcome to my interactive 3D quantum computing lab!"
     );
     utterance.rate = 1.02;
     utterance.pitch = 1.06;
