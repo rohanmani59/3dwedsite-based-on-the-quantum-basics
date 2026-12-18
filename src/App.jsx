@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Atom, Cpu, GitBranch, Activity, Home, Volume2, VolumeX, Sparkles } from "lucide-react";
+import { Atom, Cpu, GitBranch, Activity, Home, Volume2, VolumeX, Sparkles, BookOpen } from "lucide-react";
 import QuantumHero from "./components/QuantumHero";
-import SingleQubitLab from "./components/SingleQubitLab";
-import EntanglementLab from "./components/EntanglementLab";
-import MeasurementLab from "./components/MeasurementLab";
-import AlgorithmsLab from "./components/AlgorithmsLab";
 import { playQuantumChime, setSoundEnabled, unlockAudio } from "./audio/rohanAudio";
+
+const SingleQubitLab = lazy(() => import("./components/SingleQubitLab"));
+const EntanglementLab = lazy(() => import("./components/EntanglementLab"));
+const MeasurementLab = lazy(() => import("./components/MeasurementLab"));
+const AlgorithmsLab = lazy(() => import("./components/AlgorithmsLab"));
+const LearnHub = lazy(() => import("./components/LearnHub"));
 
 const NAV_ITEMS = [
   { id: "home", label: "Overview", icon: Home },
@@ -15,11 +17,64 @@ const NAV_ITEMS = [
   { id: "entanglement", label: "03 · Entanglement", icon: GitBranch },
   { id: "measurement", label: "04 · Measurement", icon: Activity },
   { id: "algorithms", label: "05 · Algorithms", icon: Sparkles },
+  { id: "learn", label: "06 · Learn", icon: BookOpen },
 ];
 
+const VIEW_SEO = {
+  home: {
+    title: "The QuantumUniverse – Interactive Quantum Computing Simulator & Learning Lab",
+    description:
+      "Explore quantum computing through interactive 3D simulations, Bloch sphere visualization, superposition, quantum gates, entanglement, measurement, and quantum algorithms.",
+  },
+  qubits: {
+    title: "3D Bloch Sphere & Qubits Simulator | The QuantumUniverse",
+    description:
+      "Visualize single-qubit states on an interactive 3D Bloch sphere, adjust polar θ and azimuthal φ angles, and inspect complex amplitudes.",
+  },
+  gates: {
+    title: "Interactive Quantum Gates Lab (X, Y, Z, H, S, T) | The QuantumUniverse",
+    description:
+      "Apply Pauli-X, Y, Z, Hadamard, S, T, and continuous Rx, Ry, Rz rotation gates as exact 2×2 unitary matrices in 3D.",
+  },
+  entanglement: {
+    title: "Quantum Entanglement & Bell States Lab | The QuantumUniverse",
+    description:
+      "Build Bell pairs, inspect reduced density matrices, measure concurrence and von Neumann entropy, and test subsystem collapse.",
+  },
+  measurement: {
+    title: "Quantum Measurement & Born Rule Simulator | The QuantumUniverse",
+    description:
+      "Run repeated measurement shots in X, Y, and Z bases and compare live probability histograms against Born-rule predictions.",
+  },
+  algorithms: {
+    title: "Quantum Algorithm Observatory (Grover, Teleportation, DJ, QFT) | The QuantumUniverse",
+    description:
+      "Step through Grover's Search, Quantum Teleportation, Deutsch–Jozsa, and the Quantum Fourier Transform on a multi-qubit simulator.",
+  },
+  learn: {
+    title: "Learn Quantum Computing Online – Guides & Knowledge Checks | The QuantumUniverse",
+    description:
+      "Step-by-step quantum computing lessons covering qubits, superposition, unitary gates, entanglement, measurement, and quantum algorithms.",
+  },
+};
+
+function getInitialView() {
+  if (typeof window === "undefined") return "home";
+  const param = new URLSearchParams(window.location.search).get("lab");
+  if (param && Object.prototype.hasOwnProperty.call(VIEW_SEO, param)) return param;
+  return "home";
+}
+
 export default function App() {
-  const [activeView, setActiveView] = useState("home");
+  const [activeView, setActiveView] = useState(getInitialView);
   const [muted, setMuted] = useState(false);
+
+  useEffect(() => {
+    const seo = VIEW_SEO[activeView] ?? VIEW_SEO.home;
+    document.title = seo.title;
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) metaDesc.setAttribute("content", seo.description);
+  }, [activeView]);
 
   useEffect(() => {
     const onFirstInteract = () => {
@@ -98,12 +153,15 @@ export default function App() {
             {activeView === "home" && (
               <QuantumHero onEnterLab={(section) => navigateTo(section)} />
             )}
-            {(activeView === "qubits" || activeView === "gates") && (
-              <SingleQubitLab initialTab={activeView} />
-            )}
-            {activeView === "entanglement" && <EntanglementLab />}
-            {activeView === "measurement" && <MeasurementLab />}
-            {activeView === "algorithms" && <AlgorithmsLab />}
+            <Suspense fallback={<div className="panel-card" style={{ textAlign: "center", padding: 48 }}>Loading 3D Quantum Lab…</div>}>
+              {(activeView === "qubits" || activeView === "gates") && (
+                <SingleQubitLab initialTab={activeView} />
+              )}
+              {activeView === "entanglement" && <EntanglementLab />}
+              {activeView === "measurement" && <MeasurementLab />}
+              {activeView === "algorithms" && <AlgorithmsLab />}
+              {activeView === "learn" && <LearnHub onLaunchLab={(id) => navigateTo(id)} />}
+            </Suspense>
           </motion.div>
         </AnimatePresence>
       </main>

@@ -263,7 +263,7 @@ h1, h2, h3, .brand-name {
 
 .module-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+  grid-template-columns: repeat(3, 1fr);
   gap: 18px;
 }
 
@@ -1190,4 +1190,64 @@ input[type="range"] {
   font-family: "JetBrains Mono", monospace;
   font-size: 11px;
   line-height: 1.55;
+}
+
+/* Educational Learn Hub */
+.learn-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 20px;
+}
+
+.learn-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.learn-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.learn-summary {
+  color: #cbd5e1;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.learn-example {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.learn-example strong {
+  color: #bae6fd;
+}
+
+.learn-quiz {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.learn-quiz-q {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.learn-quiz-feedback {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  font-size: 12.5px;
+  font-weight: 500;
 }

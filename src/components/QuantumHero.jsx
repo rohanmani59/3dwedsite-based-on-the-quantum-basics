@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { Float, Line, OrbitControls, Sparkles, Stars } from "@react-three/drei";
 import { AnimatePresence, motion } from "framer-motion";
-import { Atom, Cpu, GitBranch, Activity, ArrowRight, Volume2, Sparkles as SparklesIcon } from "lucide-react";
+import { Atom, Cpu, GitBranch, Activity, ArrowRight, Volume2, Sparkles as SparklesIcon, BookOpen } from "lucide-react";
 import RohanAvatar from "./RohanAvatar";
 import { playRohanSequenceAudio, stopSpeech, unlockAudio } from "../audio/rohanAudio";
 
@@ -208,6 +208,15 @@ const MODULES = [
     detail: "Step through Grover's Search, Teleportation, Deutsch–Jozsa, and QFT in 3D.",
     icon: SparklesIcon,
     accent: "cyan",
+  },
+  {
+    id: "learn",
+    number: "06",
+    title: "Learn Guides",
+    subtitle: "Master the theory.",
+    detail: "Interactive explanations, key equations, and quick knowledge checks.",
+    icon: BookOpen,
+    accent: "violet",
   },
 ];
 
